@@ -6,7 +6,7 @@
  * (c) 2026 TecnoSimples - Todos os direitos reservados.
  *
  * Produto licenciado. Distribuido via Hubitat Package Manager.
- * Versao do pacote: 2.4.1
+ * Versao do pacote: 2.4.2
  */
 import groovy.transform.Field
 metadata {
@@ -23,6 +23,9 @@ attribute "preparado", "string"
 attribute "ultimoContato", "string"
 attribute "homologacao", "string"
 attribute "ultimaOperacao", "string"
+attribute "rssi", "number"
+attribute "lqi", "number"
+attribute "sinal", "string"
 command "recriarCanais"
 command "remover"
 command "aplicarHomologacao"
@@ -35,6 +38,8 @@ defaultValue: "3600"
 input name: "logDetalhado", type: "bool", title: "Log detalhado", defaultValue: false
 }
 }
+@Field static final Integer SINAL_BOM_DBM = -75
+@Field static final Integer SINAL_FRACO_DBM = -85
 @Field static final List DEVID_CONTROLE = [0x0000, 0x0001, 0x0006, 0x0103, 0x0104, 0x0105, 0x0820]
 @Field static final Map ZONA_FUNCAO = [21: "contato", 13: "movimento", 42: "vazamento", 40: "fumaca"]
 @Field static final Map ZONA_ATRIBUTO = [contato: "contact", movimento: "motion",
@@ -471,6 +476,21 @@ descriptionText: "sem sinal há ${(visto / 60L) as Integer} min")
 log.warn "${device.displayName} ausente: sem sinal há ${(visto / 60L) as Integer} min"
 }
 }
+def atualizarSinal(Integer rssi, Integer lqi) {
+if (rssi == null) {
+sendEvent(name: "sinal", value: "indireto",
+descriptionText: "fora do alcance direto do gateway (fala por outro aparelho ou está calado)")
+return
+}
+sendEvent(name: "rssi", value: rssi, unit: "dBm")
+if (lqi != null) sendEvent(name: "lqi", value: lqi)
+sendEvent(name: "sinal", value: faixaSinal(rssi))
+}
+String faixaSinal(Integer rssi) {
+if (rssi >= SINAL_BOM_DBM) return "bom"
+if (rssi >= SINAL_FRACO_DBM) return "atencao"
+return "fraco"
+}
 private List casosDeTeste() {
 return [
 [nome: "TS0014 4 reles",
@@ -577,6 +597,14 @@ log.info "PASS tecla Tuya: dp2 -> tecla 2, endpoint 1, DP 2"
 } else {
 falhas++
 log.error "FAIL tecla Tuya: rota ${rKp.rotas['d2']}, função ${f2}"
+}
+final Map faixas = [(-60): "bom", (-75): "bom", (-76): "atencao", (-85): "atencao", (-86): "fraco", (-100): "fraco"]
+final Map erradas = faixas.findAll { k, v -> faixaSinal(k as Integer) != v }
+if (erradas) {
+falhas++
+log.error "FAIL faixas de sinal: ${erradas.collectEntries { k, v -> [(k): faixaSinal(k as Integer)] }}"
+} else {
+log.info "PASS faixas de sinal: ${faixas}"
 }
 log.info falhas == 0 ? "testarClassificador: TUDO PASSOU" : "testarClassificador: ${falhas} FALHA(S)"
 }

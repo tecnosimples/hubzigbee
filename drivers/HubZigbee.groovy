@@ -6,11 +6,11 @@
  * (c) 2026 TecnoSimples - Todos os direitos reservados.
  *
  * Produto licenciado. Distribuido via Hubitat Package Manager.
- * Versao do pacote: 2.4.1
+ * Versao do pacote: 2.4.2
  */
 import groovy.json.JsonSlurper
 import groovy.transform.Field
-@Field static final String VERSAO = "2.4.1"
+@Field static final String VERSAO = "2.4.2"
 @Field static final Integer PORTA_HUB = 39501
 metadata {
 definition(name: "HubZigbee", namespace: "tecnosimples", author: "TecnoSimples") {
@@ -397,10 +397,42 @@ state.migrado3niveis = true
 }
 def checarSaude() {
 consultarInfo(false)
+consultarVizinhos()
 final Long ultimo = (state.ultimoContatoMs ?: 0L) as Long
 final Long limite = ((intervaloSaude ?: "5") as Long) * 60000L * 3L
 if (ultimo > 0 && (now() - ultimo) > limite) {
 marcarMorto("sem contato há ${((now() - ultimo) / 60000L) as Integer} min")
+}
+}
+private void consultarVizinhos() {
+if (!alvo()) {
+return
+}
+asynchttpGet("respostaVizinhos", [uri: "http://${alvo()}", path: "/api/vizinhos", timeout: 10], null)
+}
+def respostaVizinhos(resposta, Map dados) {
+if (resposta.status != 200) {
+if (logando()) log.debug "/api/vizinhos devolveu ${resposta.status}"
+return
+}
+List lista
+try {
+lista = new JsonSlurper().parseText(resposta.data) as List
+} catch (Exception e) {
+log.warn "/api/vizinhos não devolveu JSON"
+return
+}
+final Map porIeee = [:]
+lista.each { Map v ->
+if (v.ieee) porIeee[(v.ieee as String).toUpperCase()] = v
+}
+getChildDevices()?.each { modulo ->
+final String dni = modulo.deviceNetworkId?.toUpperCase()
+if (!(dni ==~ /[0-9A-F]{16}/)) {
+return
+}
+final Map v = porIeee[dni]
+modulo.atualizarSinal(v ? (v.rssi as Integer) : null, v ? (v.lqi as Integer) : null)
 }
 }
 private void marcarVivo() {
