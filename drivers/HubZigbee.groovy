@@ -6,11 +6,11 @@
  * (c) 2026 TecnoSimples - Todos os direitos reservados.
  *
  * Produto licenciado. Distribuido via Hubitat Package Manager.
- * Versao do pacote: 2.4.0
+ * Versao do pacote: 2.4.1
  */
 import groovy.json.JsonSlurper
 import groovy.transform.Field
-@Field static final String VERSAO = "2.4.0"
+@Field static final String VERSAO = "2.4.1"
 @Field static final Integer PORTA_HUB = 39501
 metadata {
 definition(name: "HubZigbee", namespace: "tecnosimples", author: "TecnoSimples") {
@@ -166,9 +166,10 @@ modulo.tratarEventoDoGateway(dados.ep, dados.a as String, dados.v)
 }
 def enviarComando(String ieee, Integer ep, String tipo, Map extras = [:]) {
 Map query = [ieee: ieee, ep: ep, tipo: tipo] + extras
-if (tipo == "tranca" && extras.valor == "unlock") {
+if ((tipo == "tranca" && extras.valor == "unlock") || tipo == "tuya") {
 if (!senhaUnidade) {
-log.warn "Destrancar bloqueado: preencha 'Senha de administração do gateway' nas preferências de ${device.displayName}"
+final String oQue = (tipo == "tuya") ? "Comando da tecla Tuya" : "Destrancar"
+log.warn "${oQue} bloqueado: preencha 'Senha de administração do gateway' nas preferências de ${device.displayName}"
 return
 }
 if (!alvo()) { log.warn "Sem IP do gateway"; return }

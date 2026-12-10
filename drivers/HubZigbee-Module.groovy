@@ -6,7 +6,7 @@
  * (c) 2026 TecnoSimples - Todos os direitos reservados.
  *
  * Produto licenciado. Distribuido via Hubitat Package Manager.
- * Versao do pacote: 2.4.0
+ * Versao do pacote: 2.4.1
  */
 import groovy.transform.Field
 metadata {
@@ -79,6 +79,14 @@ status: "homologado", fonte: "bancada", data: "2026-10-13", bateriaInteira: true
 funcoes: [
 [tipo: "tranca", rotulo: "Fechadura", chave: "e1", entradas: ["lock": "e1-c257"]]
 ]
+],
+"_TZE28C1000000_rkbxtclc|TS0601": [
+status: "homologado", fonte: "campo", data: "2026-12-10",
+funcoes: [
+[tipo: "interruptor", rotulo: "Tecla 1", chave: "d1", dp: 1, entradas: ["switch": "d1"]],
+[tipo: "interruptor", rotulo: "Tecla 2", chave: "d2", dp: 2, entradas: ["switch": "d2"]],
+[tipo: "interruptor", rotulo: "Tecla 3", chave: "d3", dp: 3, entradas: ["switch": "d3"]]
+]
 ]
 ]
 private boolean logando() {
@@ -140,6 +148,7 @@ def filho = addChildDevice("hubitat", driver, f.dni,
 [name: driver, label: "${device.displayName} ${f.rotulo}",
 isComponent: false])
 filho.updateDataValue("endpoint", (f.ep ?: 1).toString())
+if (f.dp != null) { filho.updateDataValue("dp", f.dp.toString()) }
 if (f.botoes) { filho.sendEvent(name: "numberOfButtons", value: f.botoes) }
 log.info "Filho criado: ${f.rotulo} (${f.dni}, ${driver})"
 } catch (Exception e) {
@@ -202,6 +211,8 @@ if (ZONA_VALOR[nome]) {
 v = ZONA_VALOR[nome][(valor as Integer) & 1]
 } else if (nome == "level") {
 v = nivelDoZcl(valor as Integer)
+} else if (nome == "switch" && atributo?.startsWith("dp")) {
+v = ((valor as Integer) != 0) ? "on" : "off"
 } else {
 v = valor
 }
@@ -337,6 +348,7 @@ final String chave = f.chave as String
 final Integer ep = (chave?.startsWith("e")) ? (chave.substring(1) as Integer) : null
 final String dni = chave ? "${ieee}-${f.tipo}-${chave}".toString() : dniDe(ieee, f.tipo as String, null)
 final Map funcao = [tipo: f.tipo, rotulo: f.rotulo, dni: dni, ep: (ep ?: (f.ep ?: 1))]
+if (f.dp != null) { funcao.dp = f.dp as Integer }
 if (f.tipo == "botoes") {
 (f.botoes ?: [:]).each { String c, Integer n -> mapaBotoes[c.toString()] = n }
 funcao.botoes = mapaBotoes.size()
@@ -388,6 +400,12 @@ def componentHold(cd, botao) { cd.parse([[name: "held", value: botao, isStateCha
 private void comandarFilho(cd, String tipo, Map extras) {
 final String ep = cd?.getDataValue("endpoint")
 if (!ep) { log.error "filho ${cd?.deviceNetworkId} sem endpoint gravado"; return }
+final String dp = cd.getDataValue("dp")
+if (dp && tipo == "onoff") {
+parent.enviarComando(device.deviceNetworkId, ep as Integer, "tuya",
+[dp: dp as Integer, dtipo: 1, tam: 1, valor: (extras.valor == "on" ? 1 : 0)])
+return
+}
 parent.enviarComando(device.deviceNetworkId, ep as Integer, tipo, extras)
 }
 def aplicarHomologacao() {
@@ -504,7 +522,12 @@ espera: ["interruptor-e1", "energia"]],
 dev: [ieee: "A4C1385D71FD3FB1", fab: "_TZ3000_8yhypbo7", mod: "TS0203", eps: [
 [ep: 1, devId: 0x0402, in: [1,3,1280,0], out: []]]],
 ficha: CATALOGO["_TZ3000_8yhypbo7|TS0203"],
-espera: ["contato-e1"], status: "homologado"]
+espera: ["contato-e1"], status: "homologado"],
+[nome: "keypad LU03U pelo catalogo (DP)",
+dev: [ieee: "A4C1380E9B9CF2DD", fab: "_TZE28C1000000_rkbxtclc", mod: "TS0601", eps: [
+[ep: 1, devId: 0x0051, in: [0,4,5,0xEF00], out: [10,25]]]],
+ficha: CATALOGO["_TZE28C1000000_rkbxtclc|TS0601"],
+espera: ["interruptor-d1", "interruptor-d2", "interruptor-d3"], status: "homologado"]
 ]
 }
 def testarClassificador() {
@@ -545,6 +568,15 @@ log.info "PASS rota do catalogo: zone -> contact"
 } else {
 falhas++
 log.error "FAIL rota do catalogo: ${rotaCat}"
+}
+final Map kp = casosDeTeste().find { it.nome.startsWith("keypad LU03U") }
+final Map rKp = classificar(kp.dev, kp.ficha)
+final Map f2 = rKp.funcoes.find { it.dni == "A4C1380E9B9CF2DD-interruptor-d2" }
+if (rKp.rotas["d2"] == ["A4C1380E9B9CF2DD-interruptor-d2", "switch"] && f2?.ep == 1 && f2?.dp == 2) {
+log.info "PASS tecla Tuya: dp2 -> tecla 2, endpoint 1, DP 2"
+} else {
+falhas++
+log.error "FAIL tecla Tuya: rota ${rKp.rotas['d2']}, função ${f2}"
 }
 log.info falhas == 0 ? "testarClassificador: TUDO PASSOU" : "testarClassificador: ${falhas} FALHA(S)"
 }
